@@ -1,0 +1,7 @@
+depth,algorithm,boards,games,wins,losses,ties,cycles,incomplete,win_rate_completed
+3,minimax,1000,2000,1285,473,233,9,0,0.645404
+3,alpha-beta,1000,2000,1281,522,197,0,0,0.640500
+3,iterative-deepening,1000,2000,1297,489,214,0,0,0.648500
+4,minimax,1000,2000,1341,407,242,10,0,0.673869
+4,alpha-beta,1000,2000,1351,441,208,0,0,0.675500
+4,iterative-deepening,1000,2000,1408,363,229,0,0,0.704000

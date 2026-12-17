@@ -2,3 +2,7 @@
  (public_name filler)
  (name main)
  (libraries filler))
+
+(executable
+ (name benchmark)
+ (libraries filler))

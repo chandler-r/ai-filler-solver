@@ -5,7 +5,13 @@ module Make (M : Board.S) = struct
   open M
   open Board
 
-  type strategy = { name : string; f : M.t -> player -> Color.t }
+  (** Set [deterministic] only when the move depends solely on board and player.
+      Cycle detection relies on this guarantee. *)
+  type strategy = {
+    name : string;
+    f : M.t -> player -> Color.t;
+    deterministic : bool;
+  }
   (** Type of board AIs that select a move, one at a time *)
   (* TODO think about whether f should always take player *)
 
@@ -17,6 +23,8 @@ module Make (M : Board.S) = struct
     start_board : M.t;
     end_board : M.t;
     plies : int;
+    completed : bool;
+    cycled : bool;
   }
 
   let scores_inv { us_score; opp_score } =
@@ -30,7 +38,8 @@ module Make (M : Board.S) = struct
     assert (turns_inv r);
     r
 
-  let winner { us_score; opp_score } =
+  let winner { us_score; opp_score; completed } =
+    if not completed then invalid_arg "winner: game did not finish";
     if us_score > opp_score then Some Us
     else if us_score < opp_score then Some Opp
     else None
@@ -46,6 +55,23 @@ module Make (M : Board.S) = struct
     {
       name = "minimax-" ^ string_of_int max_depth;
       f = (fun b player -> fst (MinimaxM.minimax ~max_depth ~player b));
+      deterministic = true;
+    }
+
+  let alpha_beta max_depth =
+    {
+      name = "alpha-beta-" ^ string_of_int max_depth;
+      f = (fun b player -> fst (MinimaxM.alpha_beta ~max_depth ~player b));
+      deterministic = true;
+    }
+
+  let iterative_deepening max_depth =
+    {
+      name = "iterative-deepening-" ^ string_of_int max_depth;
+      f =
+        (fun b player ->
+          fst (MinimaxM.iterative_deepening ~max_depth ~player b));
+      deterministic = true;
     }
 
   (** Pick a random valid move *)
@@ -56,9 +82,10 @@ module Make (M : Board.S) = struct
         (fun b _ ->
           let i = Random.int 4 in
           List.nth (BoardM.valid_moves b) i);
+      deterministic = false;
     }
 
-  let greedy_of_fn name (eval : M.t -> float) =
+  let greedy_of_fn ?(deterministic = false) name (eval : M.t -> float) =
     {
       name = "greedy-" ^ name;
       f =
@@ -74,18 +101,41 @@ module Make (M : Board.S) = struct
             | Opp -> Minimax.min_of_list ~le moves_and_scores
           in
           best);
+      deterministic;
     }
 
   let greedy =
-    greedy_of_fn "minimax-heuristic" (fun b ->
+    greedy_of_fn ~deterministic:true "minimax-heuristic" (fun b ->
         let us = region_size b Us in
         let opp = region_size b Opp in
         Minimax.heuristic us opp 1)
 
   (** [run_round us opp board] simulates a game between the two strategies [us]
-      and [opp] on initial board [board]. [us] goes first. *)
-  let run_round us opp start_board =
+      and [opp] on initial board [board]. [us] goes first. When [max_plies] is
+      reached before the game ends, the result is marked incomplete. If
+      [detect_cycles] is set, repeated positions are reported only when both
+      strategies are deterministic. *)
+  let run_round ?max_plies ?(detect_cycles = false) us opp start_board =
+    (match max_plies with
+    | Some limit when limit <= 0 -> invalid_arg "max_plies must be positive"
+    | _ -> ());
     let open M in
+    let seen = Hashtbl.create 32 in
+    let cycle_detection = detect_cycles && us.deterministic && opp.deterministic in
+    let repeated b player =
+      if not cycle_detection then false
+      else
+        let squares = to_squares b in
+        let colors =
+          String.init Constants.total_squares (fun i ->
+              Char.chr
+                (Color.to_enum
+                   squares.(i / Constants.width).(i mod Constants.width)))
+        in
+        let key = (colors, player) in
+        if Hashtbl.mem seen key then true
+        else (Hashtbl.add seen key (); false)
+    in
     let rec go b player plies =
       let us_score = region_size b Us in
       let opp_score = region_size b Opp in
@@ -97,7 +147,22 @@ module Make (M : Board.S) = struct
       (* TODO we could have them run full games instead of terminating when there's a winner *)
       if is_done us_score opp_score then
         check_result_inv
-          { us; opp; us_score; opp_score; start_board; end_board = b; plies }
+          {
+            us; opp; us_score; opp_score; start_board; end_board = b; plies;
+            completed = true; cycled = false;
+          }
+      else if repeated b player then
+        check_result_inv
+          {
+            us; opp; us_score; opp_score; start_board; end_board = b; plies;
+            completed = false; cycled = true;
+          }
+      else if Option.fold ~none:false ~some:(fun limit -> plies >= limit) max_plies then
+        check_result_inv
+          {
+            us; opp; us_score; opp_score; start_board; end_board = b; plies;
+            completed = false; cycled = false;
+          }
       else
         let strat = match player with Us -> us | Opp -> opp in
         let c = strat.f b player in
@@ -126,9 +191,11 @@ module Make (M : Board.S) = struct
 
   let print_results =
     Seq.iter
-      (fun { us; opp; us_score; opp_score; start_board; end_board; plies } ->
+      (fun { us; opp; us_score; opp_score; start_board; end_board; plies; completed; cycled } ->
         Printf.printf "%s (%d) vs. %s (%d) in %d plies:\n" us.name us_score
           opp.name opp_score plies;
+        if not completed then
+          Printf.printf "%s\n" (if cycled then "Game cycle" else "Game incomplete");
         IOM.print start_board;
         Printf.printf "->\n";
         IOM.print end_board;

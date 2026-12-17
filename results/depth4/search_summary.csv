@@ -1,0 +1,4 @@
+algorithm,positions,mean_nodes,total_nodes,mean_cpu_seconds,score_disagreements
+alpha-beta,2000,159.752,319505,0.000168,0
+iterative-deepening,2000,205.252,410505,0.000212,0
+minimax,2000,341.000,682000,0.000347,0

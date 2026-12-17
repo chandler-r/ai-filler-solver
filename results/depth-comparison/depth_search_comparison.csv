@@ -1,0 +1,7 @@
+depth,algorithm,boards,search_positions,mean_nodes,total_nodes,mean_cpu_seconds
+3,minimax,1000,2000,85.000,170000,0.000085
+3,alpha-beta,1000,2000,53.844,107688,0.000055
+3,iterative-deepening,1000,2000,67.942,135884,0.000068
+4,minimax,1000,2000,341.000,682000,0.000347
+4,alpha-beta,1000,2000,159.752,319505,0.000168
+4,iterative-deepening,1000,2000,205.252,410505,0.000212
